@@ -107,10 +107,11 @@ static int valid_ipv4(const char *text) {
 }
 
 static int append_ip(struct sms_route_command *command, const char *ip) {
-    if (!valid_ipv4(ip) || command->ip_count >= SMS_ROUTE_IP_MAX) return 0;
+    if (!valid_ipv4(ip)) return 0;
     for (size_t i = 0; i < command->ip_count; i++) {
         if (strcmp(command->ips[i], ip) == 0) return 1;
     }
+    if (command->ip_count >= SMS_ROUTE_IP_MAX) return 0;
     snprintf(command->ips[command->ip_count],
              sizeof(command->ips[command->ip_count]), "%s", ip);
     command->ip_count++;

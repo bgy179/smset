@@ -33,6 +33,17 @@ int main(void) {
     assert(command.ip_count == 5);
 
     assert(sms_route_command_parse(
+        "_smsRegister group 10.1.2.0-255 10.1.2.1", &command) ==
+        SMS_ROUTE_COMMAND_REGISTER);
+    assert(command.ip_count == 256);
+    assert(strcmp(command.ips[0], "10.1.2.0") == 0);
+    assert(strcmp(command.ips[255], "10.1.2.255") == 0);
+    assert(sms_route_command_parse(
+        "_smsRegister group 10.1.2.0-255 10.1.3.0", &command) ==
+        SMS_ROUTE_COMMAND_INVALID);
+    assert(command.ip_count == 0);
+
+    assert(sms_route_command_parse(
         "_smsRegister group 10.1.2.999", &command) ==
         SMS_ROUTE_COMMAND_INVALID);
     assert(sms_route_command_parse(

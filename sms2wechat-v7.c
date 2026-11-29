@@ -40,6 +40,7 @@
 #define HASH_BUCKET_COUNT    1024
 #define MAX_WXID_PER_QUERY   64   
 #define RESP_BUF_INIT_SIZE   1024
+#define COMMAND_CONFIRMATION_SIZE (64 + SMS_ROUTE_IP_MAX * (SMS_ROUTE_IP_TEXT_MAX + 1))
 
 #define CONFIG_FILENAME      "config.ini"
 #define BUF_LEN            1024
@@ -1187,7 +1188,7 @@ static int lookup_chatroom_wxid(const char *nickname, char *wxid, size_t wxid_si
 
 static int send_wechat_plain_message(const char *wxid, const char *content) {
     char escaped_wxid[300];
-    char escaped_content[4096];
+    char escaped_content[COMMAND_CONFIRMATION_SIZE];
     json_escape_string(wxid, escaped_wxid, sizeof(escaped_wxid));
     json_escape_string(content, escaped_content, sizeof(escaped_content));
 
@@ -1414,7 +1415,7 @@ static int process_command_row(MYSQL *conn, int row_id,
         ? upsert_chatroom(conn, wxid, command.nickname)
         : insert_tenant_ips(conn, wxid, &command);
 
-    char confirmation[4096];
+    char confirmation[COMMAND_CONFIRMATION_SIZE];
     if (operation_result == 0) {
         if (command_type == SMS_ROUTE_COMMAND_ROUTE) {
             snprintf(confirmation, sizeof(confirmation),

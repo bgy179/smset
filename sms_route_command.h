@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 #define SMS_ROUTE_NICKNAME_MAX 256
-#define SMS_ROUTE_IP_MAX 128
+#define SMS_ROUTE_IP_MAX 256
 #define SMS_ROUTE_IP_TEXT_MAX 16
 
 enum sms_route_command_type {
