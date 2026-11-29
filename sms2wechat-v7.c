@@ -23,6 +23,7 @@
 #include "jsmn.h"
 #include "sms_route_command.h"
 #include "sms_tenantip.h"
+#include "sms_log_path.h"
 
 // ===================== 配置区 =====================
 #define SERVICE_NAME_A     "SmsWechatRouterGateway"
@@ -41,7 +42,6 @@
 #define RESP_BUF_INIT_SIZE   1024
 
 #define CONFIG_FILENAME      "config.ini"
-#define LOG_FILENAME         "sms_service.log"
 #define BUF_LEN            1024
 #define AT_BUF             (128 * 1024)
 #define MAX_COM_NUM        6     
@@ -2484,17 +2484,22 @@ void CoreBusinessInit() {
     
     load_config_from_exe_dir();
 
-    if (g_cfg.log_path[0] == '.' || strchr(g_cfg.log_path, ':') == NULL) {
-        char resolved_log_path[MAX_PATH];
-        build_path_in_exe_dir(resolved_log_path, sizeof(resolved_log_path), LOG_FILENAME);
+    char resolved_log_path[MAX_PATH];
+    if (sms_resolve_log_path(resolved_log_path, sizeof(resolved_log_path),
+                             g_exe_dir[0] ? g_exe_dir : ".", g_cfg.log_path) == 0) {
         snprintf(g_cfg.log_path, sizeof(g_cfg.log_path), "%s", resolved_log_path);
+        log_fp = fopen(g_cfg.log_path, "a+");
+    } else {
+        fprintf(stderr, "[WARN] log path is too long: %s\n", g_cfg.log_path);
+        OutputDebugStringA("[WARN] log path is too long\n");
+        log_fp = NULL;
     }
 
-    log_fp = fopen(g_cfg.log_path, "a+");
     curl_global_init(CURL_GLOBAL_ALL);
 
-    if (!log_fp && g_bDebugMode) {
-        printf("[WARN] failed to open log file: %s\n", g_cfg.log_path);
+    if (!log_fp) {
+        fprintf(stderr, "[WARN] failed to open log file: %s\n", g_cfg.log_path);
+        OutputDebugStringA("[WARN] failed to open log file\n");
     }
 
     WriteLog("[Configuration] WECHAT_SEND_API_URL=%s", g_cfg.wechat_send_api_url);
