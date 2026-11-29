@@ -26,11 +26,11 @@
 
 // ===================== 配置区 =====================
 #define SERVICE_NAME_A     "SmsWechatRouterGateway"
-#define SERVICE_DISPLAY    "短信接收及动态路由微信网关服务"
-#define SERVICE_DESC       "采集Air780短信，根据IP内存路由表分发至多个微信群，含断线重试补偿"
+#define SERVICE_DISPLAY    "SMS Reception and Dynamic WeChat Routing Gateway"
+#define SERVICE_DESC       "Receives Air780 SMS messages and routes them to WeChat groups by IP, with retry on disconnection"
 #define SERVICE_NAME_W     L"SmsWechatRouterGateway"
-#define SERVICE_DISPLAY_W  L"短信接收及动态路由微信网关服务"
-#define SERVICE_DESC_W     L"采集Air780短信，根据IP内存路由表分发至多个微信群，含断线重试补偿"
+#define SERVICE_DISPLAY_W  L"SMS Reception and Dynamic WeChat Routing Gateway"
+#define SERVICE_DESC_W     L"Receives Air780 SMS messages and routes them to WeChat groups by IP, with retry on disconnection"
 #define BAUD_RATE          CBR_115200
 #define DB_PORT         3306
 #define DB_RETRY_INTERVAL_MS 5000
@@ -377,7 +377,7 @@ static BOOL SerialCollectUntilQuiet(HANDLE h, char *out, size_t out_cap,
     {
         DWORD elapsed = GetTickCount() - start_tick;
         if (elapsed > (total_timeout_ms + 1500)) {
-            WriteLog("[串口采集告警] 本次采集耗时异常 elapsed=%lu timeout=%lu loop=%lu has_data=%d bytes=%zu",
+            WriteLog("[Serial warning] Read took unusually long elapsed=%lu timeout=%lu loop=%lu has_data=%d bytes=%zu",
                      (unsigned long)elapsed,
                      (unsigned long)total_timeout_ms,
                      (unsigned long)loopCount,
@@ -477,7 +477,7 @@ bool gsm7bit_to_utf8(const uint8_t *src, size_t bit7_char_count, char *dst, size
     if (bit7_char_count == 0 || dst_max_len == 0) return false;
     if (bit7_char_count >= dst_max_len) bit7_char_count = dst_max_len - 1;
 
-    WriteLog("[GSM7解码明细] 待处理字符数: %zu, 初始位移偏移(shift_bits): %zu", bit7_char_count, shift_bits);
+    WriteLog("[GSM7 decode] Character count: %zu, initial shift_bits: %zu", bit7_char_count, shift_bits);
     size_t byte_idx = 0;
     size_t bit_offset = shift_bits; 
 
@@ -496,18 +496,18 @@ bool gsm7bit_to_utf8(const uint8_t *src, size_t bit7_char_count, char *dst, size
         dst[i] = (char)ch;
     }
     dst[bit7_char_count] = '\0';
-    WriteLog("[GSM7解码明细] 还原字符串成功: %s", dst);
+    WriteLog("[GSM7 decode] Decoded string: %s", dst);
 
     return true;
 }
 
 bool ucs2be_to_utf8(const uint8_t *ucs2_src, size_t src_len, char *utf8_dst, size_t dst_max_len) {
     if (src_len % 2 != 0 || src_len == 0) {
-        WriteLog("[UCS2解码明细] 错误：数据长度 %zu 不是2的倍数，拒绝转换", src_len);
+        WriteLog("[UCS2 decode] Error: data length %zu is not a multiple of 2", src_len);
         return false;
     }
     size_t wlen = src_len / 2;
-    WriteLog("[UCS2解码明细] 正在将 %zu 字节的大端序 UCS2 转换为 UTF-8 (宽字符数: %zu)...", src_len, wlen);
+    WriteLog("[UCS2 decode] Converting %zu bytes of big-endian UCS2 to UTF-8 (wide characters: %zu)...", src_len, wlen);
     
     wchar_t *wbuf = malloc((wlen + 1) * sizeof(wchar_t));
     if (!wbuf) return false;
@@ -519,12 +519,12 @@ bool ucs2be_to_utf8(const uint8_t *ucs2_src, size_t src_len, char *utf8_dst, siz
     if (req_len <= 0 || (size_t)req_len >= dst_max_len) 
     { 
         free(wbuf); 
-        WriteLog("[UCS2解码明细] 错误：转换所需的缓冲区长度 %d 溢出", req_len);
+        WriteLog("[UCS2 decode] Error: required buffer length %d overflowed", req_len);
         return false; 
     }
     WideCharToMultiByte(CP_UTF8, 0, wbuf, (int)wlen, utf8_dst, (int)dst_max_len - 1, NULL, NULL);
     utf8_dst[req_len] = '\0'; 
-    WriteLog("[UCS2解码明细] 解码成功。文本: %s", utf8_dst);
+    WriteLog("[UCS2 decode] Decoded text: %s", utf8_dst);
     free(wbuf);
     return true;
 }
@@ -611,7 +611,7 @@ static MYSQL *db_connect(void) {
         MYSQL *conn = mysql_init(NULL);
         if (!conn) {
             retry_count++;
-            WriteLog("[数据库] mysql_init 失败，第 %d 次重试将在 %d 秒后进行", retry_count, DB_RETRY_INTERVAL_MS / 1000);
+            WriteLog("[Database] mysql_init failed; retry %d in %d seconds", retry_count, DB_RETRY_INTERVAL_MS / 1000);
         } else {
 #if MYSQL_VERSION_ID >= 80000 && !defined(MARIADB_BASE_VERSION)
             enum mysql_ssl_mode ssl_mode = SSL_MODE_PREFERRED;
@@ -621,26 +621,26 @@ static MYSQL *db_connect(void) {
             int ssl_option_result = mysql_options(conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &ssl_mode);
 #endif
             if (ssl_option_result != 0) {
-                WriteLog("[数据库] 设置 SSL 选项失败: %s", mysql_error(conn));
+                WriteLog("[Database] Failed to set SSL option: %s", mysql_error(conn));
                 mysql_close(conn);
                 return NULL;
             }
             if (mysql_real_connect(conn, g_cfg.db_host, g_cfg.db_user, g_cfg.db_password, g_cfg.db_name, DB_PORT, NULL, 0)) {
                 mysql_set_character_set(conn, "utf8mb4");
                 if (retry_count > 0) {
-                    WriteLog("[数据库] 第 %d 次重试后连接恢复成功，宿主机: %s", retry_count, g_cfg.db_host);
+                    WriteLog("[Database] Connection restored after retry %d, host: %s", retry_count, g_cfg.db_host);
                 }
                 return conn;
             }
 
             retry_count++;
-            WriteLog("[数据库] 连接失败，宿主机: %s, 错误原因: %s", g_cfg.db_host, mysql_error(conn));
-            WriteLog("[数据库] 第 %d 次重试将在 %d 秒后进行", retry_count, DB_RETRY_INTERVAL_MS / 1000);
+            WriteLog("[Database] Connection failed, host: %s, error: %s", g_cfg.db_host, mysql_error(conn));
+            WriteLog("[Database] Retry %d in %d seconds", retry_count, DB_RETRY_INTERVAL_MS / 1000);
             mysql_close(conn);
         }
 
         if (g_hStopEvent && WaitForSingleObject(g_hStopEvent, DB_RETRY_INTERVAL_MS) == WAIT_OBJECT_0) {
-            WriteLog("[数据库] 接收到服务停止信号，终止数据库重连");
+            WriteLog("[Database] Service stop requested; cancelling reconnection");
             return NULL;
         }
         if (!g_hStopEvent) {
@@ -665,14 +665,14 @@ static int db_query_with_reconnect(MYSQL **conn_ref, const char *sql, const char
         if (!*conn_ref) {
             *conn_ref = db_connect();
             if (!*conn_ref) {
-                WriteLog("[%s] 无法建立数据库连接，SQL执行终止", log_tag);
+                WriteLog("[%s] Database connection failed; SQL execution aborted", log_tag);
                 return -1;
             }
         }
 
         if (mysql_query(*conn_ref, sql) == 0) {
             if (retry_count > 0) {
-                WriteLog("[%s] 数据库重连后 SQL 重试成功", log_tag);
+                WriteLog("[%s] SQL retry succeeded after reconnection", log_tag);
             }
             return 0;
         }
@@ -680,11 +680,11 @@ static int db_query_with_reconnect(MYSQL **conn_ref, const char *sql, const char
         unsigned int err_code = mysql_errno(*conn_ref);
         const char *err_msg = mysql_error(*conn_ref);
         if (!is_mysql_connection_error(err_code) || retry_count >= DB_QUERY_RETRY_MAX) {
-            WriteLog("[%s] SQL执行失败，错误码=%u，原因=%s", log_tag, err_code, err_msg);
+            WriteLog("[%s] SQL execution failed, code=%u, error=%s", log_tag, err_code, err_msg);
             return -1;
         }
 
-        WriteLog("[%s] SQL执行遇到断连，错误码=%u，准备重连后重试", log_tag, err_code);
+        WriteLog("[%s] SQL connection lost, code=%u; reconnecting and retrying", log_tag, err_code);
         mysql_close(*conn_ref);
         *conn_ref = NULL;
         retry_count++;
@@ -705,7 +705,7 @@ static int insert_decoded_sms_with_reconnect(MYSQL **conn_ref,
         if (!*conn_ref) {
             *conn_ref = db_connect();
             if (!*conn_ref) {
-                WriteLog("[预编译异常] 无法建立数据库连接，decoded_sms 写入终止");
+                WriteLog("[Prepared statement] Database connection failed; decoded_sms insert aborted");
                 return -1;
             }
         }
@@ -715,13 +715,13 @@ static int insert_decoded_sms_with_reconnect(MYSQL **conn_ref,
         if (!stmt) {
             unsigned int err_code = mysql_errno(*conn_ref);
             if (is_mysql_connection_error(err_code) && retry_count < DB_QUERY_RETRY_MAX) {
-                WriteLog("[预编译异常] mysql_stmt_init 遇到断连，准备重连重试");
+                WriteLog("[Prepared statement] Connection lost during mysql_stmt_init; reconnecting and retrying");
                 mysql_close(*conn_ref);
                 *conn_ref = NULL;
                 retry_count++;
                 continue;
             }
-            WriteLog("[预编译异常] mysql_stmt_init 失败，错误码=%u，原因=%s", err_code, mysql_error(*conn_ref));
+            WriteLog("[Prepared statement] mysql_stmt_init failed, code=%u, error=%s", err_code, mysql_error(*conn_ref));
             return -1;
         }
 
@@ -732,14 +732,14 @@ static int insert_decoded_sms_with_reconnect(MYSQL **conn_ref,
             mysql_stmt_close(stmt);
 
             if (is_mysql_connection_error(err_code) && retry_count < DB_QUERY_RETRY_MAX) {
-                WriteLog("[预编译异常] prepare 阶段断连，错误码=%u，准备重连重试", err_code);
+                WriteLog("[Prepared statement] Connection lost during prepare, code=%u; reconnecting and retrying", err_code);
                 mysql_close(*conn_ref);
                 *conn_ref = NULL;
                 retry_count++;
                 continue;
             }
 
-            WriteLog("[预编译异常] 写入明文表 decoded_sms 失败，错误码=%u，原因=%s", err_code, err_msg);
+            WriteLog("[Prepared statement] decoded_sms insert failed, code=%u, error=%s", err_code, err_msg);
             return -1;
         }
 
@@ -773,7 +773,7 @@ static int insert_decoded_sms_with_reconnect(MYSQL **conn_ref,
             inserted_id = (int)mysql_insert_id(*conn_ref);
             mysql_stmt_close(stmt);
             if (retry_count > 0) {
-                WriteLog("[预编译异常] 重连后 decoded_sms 写入恢复成功");
+                WriteLog("[Prepared statement] decoded_sms insert succeeded after reconnection");
             }
             return inserted_id;
         }
@@ -783,29 +783,29 @@ static int insert_decoded_sms_with_reconnect(MYSQL **conn_ref,
         mysql_stmt_close(stmt);
 
         if (is_mysql_connection_error(err_code) && retry_count < DB_QUERY_RETRY_MAX) {
-            WriteLog("[预编译异常] execute 阶段断连，错误码=%u，准备重连重试", err_code);
+            WriteLog("[Prepared statement] Connection lost during execute, code=%u; reconnecting and retrying", err_code);
             mysql_close(*conn_ref);
             *conn_ref = NULL;
             retry_count++;
             continue;
         }
 
-        WriteLog("[预编译异常] 写入明文表 decoded_sms 失败，错误码=%u，原因=%s", err_code, err_msg);
+        WriteLog("[Prepared statement] decoded_sms insert failed, code=%u, error=%s", err_code, err_msg);
         return -1;
     }
 }
 
 static int cache_full_refresh(void) {
-    WriteLog("[路由缓存] 开始加载/刷新全量路由表规则...");
+    WriteLog("[Route cache] Loading/refreshing all routing rules...");
     MYSQL *conn = db_connect();
     if (!conn) {
-        WriteLog("[路由缓存] 刷新终止：由于数据库连不上，保持旧缓存不变");
+        WriteLog("[Route cache] Refresh aborted: database unavailable; retaining previous cache");
         return -1;
     }
     const char *sql = "SELECT t.tenantname, t.tenantip, c.wxid, c.nickname "
                       "FROM zbxalerts.paas_cluster_tenantname_ip t "
                       "JOIN zbxalerts.wechat_chatroom c ON t.tenantname = c.tenantname";
-    if (db_query_with_reconnect(&conn, sql, "路由缓存") != 0) { 
+    if (db_query_with_reconnect(&conn, sql, "Route cache") != 0) {
         mysql_close(conn); return -1; 
     }
     MYSQL_RES *res = mysql_store_result(conn);
@@ -827,13 +827,13 @@ static int cache_full_refresh(void) {
     pthread_rwlock_unlock(&g_cache_lock);
     hash_table_free(old_table);
     
-    WriteLog("[路由缓存] 全量刷新同步完毕，当前共载入 %d 条映射链路", count);
+    WriteLog("[Route cache] Refresh complete; loaded %d mappings", count);
     return 0;
 }
 
 static int query_db_by_ip(const char *tenantip, wxid_result_t *result) {
     result->count = 0;
-    WriteLog("[路由查找] 缓存未击中，触发数据库降级穿透巡检 IP: %s", tenantip);
+    WriteLog("[Route lookup] Cache miss; querying database for IP: %s", tenantip);
     MYSQL *conn = db_connect();
     if (!conn) return -1;
     char sql[512], escaped_ip[256];
@@ -844,7 +844,7 @@ static int query_db_by_ip(const char *tenantip, wxid_result_t *result) {
         "JOIN zbxalerts.wechat_chatroom c ON t.tenantname = c.tenantname "
         "WHERE t.tenantip = '%s'", escaped_ip);
 
-    if (db_query_with_reconnect(&conn, sql, "路由查找") != 0) { mysql_close(conn); return -1; }
+    if (db_query_with_reconnect(&conn, sql, "Route lookup") != 0) { mysql_close(conn); return -1; }
     MYSQL_RES *res = mysql_store_result(conn);
     if (!res) { mysql_close(conn); return -1; }
     MYSQL_ROW row;
@@ -859,7 +859,7 @@ static int query_db_by_ip(const char *tenantip, wxid_result_t *result) {
         pthread_rwlock_unlock(&g_cache_lock);
     }
     mysql_free_result(res); mysql_close(conn);
-    WriteLog("[路由查找] 数据库穿透查询完毕，IP: %s 最终映射到 %d 个群组", tenantip, result->count);
+    WriteLog("[Route lookup] Database query complete; IP: %s maps to %d groups", tenantip, result->count);
     return result->count > 0 ? 0 : -1;
 }
 
@@ -871,7 +871,7 @@ static int lookup_wxid_by_tenantip(const char *tenantip, wxid_result_t *result) 
     pthread_rwlock_unlock(&g_cache_lock);
     
     if (result->count > 0) {
-        WriteLog("[路由查找] 内存高效击中！IP: %s 映射至 %d 个微信群", tenantip, result->count);
+        WriteLog("[Route lookup] Cache hit; IP: %s maps to %d WeChat groups", tenantip, result->count);
         return 0;
     }
     return query_db_by_ip(tenantip, result);
@@ -879,7 +879,7 @@ static int lookup_wxid_by_tenantip(const char *tenantip, wxid_result_t *result) 
 
 DWORD WINAPI CacheRefreshThreadProc(LPVOID lpParam) {
     (void)lpParam;
-    WriteLog("[后台线程] 5分钟定期路由全量刷新线程挂载就绪");
+    WriteLog("[Background thread] Periodic full route refresh thread started");
     for (;;) {
         DWORD wait_ms = (DWORD)g_cfg.cache_refresh_interval_sec * 1000;
         if (g_hStopEvent &&
@@ -889,14 +889,14 @@ DWORD WINAPI CacheRefreshThreadProc(LPVOID lpParam) {
         if (!g_hStopEvent) Sleep(wait_ms);
         cache_full_refresh();
     }
-    WriteLog("[后台线程] 路由缓存刷新线程已停止");
+    WriteLog("[Background thread] Route cache refresh thread stopped");
     return 0;
 }
 
 // ===================== 从短信文本中提取 IP =====================
 static int extract_tenantip_from_message(const char *msg, char *out_ip, size_t out_len) {
     if (sms_extract_tenantip(msg, out_ip, out_len) == 0) {
-        WriteLog("[IP提纯] 从短信文本成功匹配出目标IP标记: %s", out_ip);
+        WriteLog("[IP extraction] Matched target IP in SMS: %s", out_ip);
         return 0;
     }
     return -1;
@@ -941,7 +941,7 @@ static int send_wechat_message(const char *wxid, const char *content) {
     char *ptr_to = new_content;
 
     if (!marker) {
-        WriteLog("[内容清洗] 文本中未检测到 '=>| ' 标记，放弃发送，原始内容: %s", content);
+        WriteLog("[Content cleanup] Missing '=>| ' marker; message not sent, original content: %s", content);
         curl_easy_cleanup(curl);
 		return -2;
     }
@@ -986,7 +986,7 @@ static int send_wechat_message(const char *wxid, const char *content) {
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &resp_data);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 5L); 
 
-    WriteLog("[HTTP客户端] 正在向微信网关群 %s 推送Payload数据...", wxid);
+    WriteLog("[HTTP client] Sending payload to WeChat group %s...", wxid);
     CURLcode rc = curl_easy_perform(curl);
     long http_code = 0; 
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
@@ -998,10 +998,10 @@ static int send_wechat_message(const char *wxid, const char *content) {
         if (strstr(resp_data.buffer, "\"msg\":\"success\"") != NULL) {
             ret_status = 0;
         } else {
-            WriteLog("[HTTP异常] 网关应答包未包含success标志。Body: %s", resp_data.buffer);
+            WriteLog("[HTTP error] Gateway response did not contain success flag. Body: %s", resp_data.buffer);
         }
     } else {
-        WriteLog("[HTTP错误] CURL执行状态错误码: %d, HTTP状态码: %ld", rc, http_code);
+        WriteLog("[HTTP error] CURL code: %d, HTTP status: %ld", rc, http_code);
     }
     free(resp_data.buffer); return ret_status;
 }
@@ -1036,7 +1036,7 @@ static int post_json_request(const char *url, const char *body, int timeout_sec,
     curl_easy_cleanup(curl);
 
     if (rc != CURLE_OK || http_code < 200 || http_code >= 300) {
-        WriteLog("[命令HTTP] 请求失败 CURL=%d HTTP=%ld URL=%s",
+        WriteLog("[Command HTTP] Request failed CURL=%d HTTP=%ld URL=%s",
                  (int)rc, http_code, url);
         free(response->buffer);
         response->buffer = NULL;
@@ -1127,11 +1127,11 @@ static int lookup_chatroom_wxid(const char *nickname, char *wxid, size_t wxid_si
         result = json_string_value(response.buffer, "msg", success, sizeof(success));
         if (result != 0 || strcmp(success, "success") != 0 ||
             json_string_value(response.buffer, "wxid", wxid, wxid_size) != 0) {
-            WriteLog("[命令路由] 查询策略%d未命中: %s",
+            WriteLog("[Command routing] Lookup strategy %d found no match: %s",
                      strategy == 0 ? 1 : 2, response.buffer);
             result = -1;
         } else {
-            WriteLog("[命令路由] 微信群查询成功 strategy=%s nickname=%s wxid=%s",
+            WriteLog("[Command routing] WeChat group found strategy=%s nickname=%s wxid=%s",
                      strategy == 0 ? "hex_exact" : "literal_exact",
                      nickname, wxid);
         }
@@ -1178,7 +1178,7 @@ static int lookup_chatroom_wxid(const char *nickname, char *wxid, size_t wxid_si
         ResponseData diagnostics = {0};
         if (post_json_request(g_cfg.wechat_exec_sql_url, body,
                               g_cfg.command_http_timeout_sec, &diagnostics) == 0) {
-            WriteLog("[命令路由] 空白忽略候选诊断: %s", diagnostics.buffer);
+            WriteLog("[Command routing] Whitespace-insensitive candidate diagnostics: %s", diagnostics.buffer);
             free(diagnostics.buffer);
         }
     }
@@ -1203,7 +1203,7 @@ static int send_wechat_plain_message(const char *wxid, const char *content) {
         char message[32] = {0};
         if (json_string_value(response.buffer, "msg", message, sizeof(message)) != 0 ||
             strcmp(message, "success") != 0) {
-            WriteLog("[命令HTTP] 微信接口未返回 success: %s", response.buffer);
+            WriteLog("[Command HTTP] WeChat API did not return success: %s", response.buffer);
             result = -1;
         }
         free(response.buffer);
@@ -1222,7 +1222,7 @@ static int mysql_execute_prepared(MYSQL *conn, const char *sql,
         mysql_stmt_execute(stmt) == 0) {
         result = 0;
     } else {
-        WriteLog("[命令数据库] 预编译执行失败，错误=%s", mysql_stmt_error(stmt));
+        WriteLog("[Command database] Prepared statement execution failed, error=%s", mysql_stmt_error(stmt));
     }
     (void)param_count;
     mysql_stmt_close(stmt);
@@ -1248,7 +1248,7 @@ static int lookup_single_string_by_param(MYSQL *conn, const char *sql,
     if (!stmt || mysql_stmt_prepare(stmt, sql, strlen(sql)) != 0 ||
         mysql_stmt_bind_param(stmt, params) != 0) {
         if (stmt) {
-            WriteLog("[命令数据库] 单值查询预编译失败，错误=%s", mysql_stmt_error(stmt));
+            WriteLog("[Command database] Single-value query preparation failed, error=%s", mysql_stmt_error(stmt));
             mysql_stmt_close(stmt);
         }
         return -1;
@@ -1269,7 +1269,7 @@ static int lookup_single_string_by_param(MYSQL *conn, const char *sql,
         output[length] = '\0';
         result = 0;
     } else {
-        WriteLog("[命令数据库] 单值查询未返回数据");
+        WriteLog("[Command database] Single-value query returned no data");
     }
     mysql_stmt_close(stmt);
     return result;
@@ -1322,7 +1322,7 @@ static int upsert_chatroom(MYSQL *conn, const char *wxid, const char *nickname) 
             "UPDATE zbxalerts.paas_cluster_tenantname_ip "
             "SET tenantname=? WHERE tenantname=?";
         if (mysql_execute_prepared(conn, sync_sql, sync_params, 2) != 0) return -1;
-        WriteLog("[命令路由] 已同步 tenantname %s -> %s", old_tenant, wxid);
+        WriteLog("[Command routing] Synchronized tenantname %s -> %s", old_tenant, wxid);
     }
     return 0;
 }
@@ -1405,7 +1405,7 @@ static int process_command_row(MYSQL *conn, int row_id,
     }
 
     if (mysql_autocommit(conn, 0) != 0) {
-        WriteLog("[命令处理] 无法开启事务 row_id=%d error=%s",
+        WriteLog("[Command processing] Failed to start transaction row_id=%d error=%s",
                  row_id, mysql_error(conn));
         update_decoded_sms_status(conn, row_id, -1);
         return -1;
@@ -1444,18 +1444,18 @@ static int process_command_row(MYSQL *conn, int row_id,
         update_decoded_sms_status(conn, row_id, 1) == 0) {
         if (mysql_commit(conn) == 0) {
             mysql_autocommit(conn, 1);
-            WriteLog("[命令处理] 成功 row_id=%d type=%d nickname=%s",
+            WriteLog("[Command processing] Succeeded row_id=%d type=%d nickname=%s",
                      row_id, command_type, command.nickname);
             return 0;
         }
-        WriteLog("[命令处理] 提交失败 row_id=%d error=%s",
+        WriteLog("[Command processing] Commit failed row_id=%d error=%s",
                  row_id, mysql_error(conn));
     }
 
     mysql_rollback(conn);
     mysql_autocommit(conn, 1);
     update_decoded_sms_status(conn, row_id, -1);
-    WriteLog("[命令处理] 失败 row_id=%d type=%d nickname=%s",
+    WriteLog("[Command processing] Failed row_id=%d type=%d nickname=%s",
              row_id, command_type, command.nickname);
     return -1;
 }
@@ -1466,13 +1466,13 @@ void dispatch_decoded_sms(const char *sender, uint16_t ref_num, bool is_16bit, c
     wxid_result_t route_result;
     route_result.count = 0;
 
-    WriteLog("[业务路由] 开始介入清洗已还原的完整可读文本内容...");
+    WriteLog("[Message routing] Processing decoded message...");
     if (extract_tenantip_from_message(content_utf8, ip, sizeof(ip)) != 0) {
-        WriteLog("[业务路由] 警告：文本内未匹配出有效的<IP>闭合标记，强制归入系统兜底微信群: %s", g_cfg.fallback_wxid);
+        WriteLog("[Message routing] Warning: no valid closing <IP> marker; using fallback WeChat group: %s", g_cfg.fallback_wxid);
         strcpy(route_result.wxids[0], g_cfg.fallback_wxid); route_result.count = 1;
     } else {
         if (lookup_wxid_by_tenantip(ip, &route_result) != 0 || route_result.count == 0) {
-            WriteLog("[业务路由] 警告：提取出IP %s 但在现有映射字典中均无匹配项，强制进入兜底群", ip);
+            WriteLog("[Message routing] Warning: no mapping for IP %s; using fallback group", ip);
             strcpy(route_result.wxids[0], g_cfg.fallback_wxid); route_result.count = 1;
         }
     }
@@ -1487,7 +1487,7 @@ void dispatch_decoded_sms(const char *sender, uint16_t ref_num, bool is_16bit, c
                                                             initial_send_status);
 
         if (inserted_id != -1) {
-            WriteLog("[落库回执] 明文解析数据已成功录入系统底层 (表ID: %d) -> 拟下发群: %s", inserted_id, route_result.wxids[i]);
+            WriteLog("[Database insert] Decoded message stored (row ID: %d) -> target group: %s", inserted_id, route_result.wxids[i]);
         }
     }
 }
@@ -1532,11 +1532,11 @@ void* SmsCommandWorkerThreadProc(void* lpParam) {
     (void)lpParam;
 
     if (g_cfg.allowed_senders[0] == '\0') {
-        WriteLog("[命令处理] 未配置 ALLOWED_SENDERS，短信命令功能已禁用");
+        WriteLog("[Command processing] ALLOWED_SENDERS is not configured; SMS commands disabled");
         return NULL;
     }
 
-    WriteLog("[命令处理] 后台线程启动 interval=%d batch=%d",
+    WriteLog("[Command processing] Background thread started interval=%d batch=%d",
              g_cfg.command_interval_sec, g_cfg.command_batch_size);
     while (!(g_hStopEvent &&
              WaitForSingleObject(g_hStopEvent, 0) == WAIT_OBJECT_0)) {
@@ -1548,7 +1548,7 @@ void* SmsCommandWorkerThreadProc(void* lpParam) {
 
         char sender_filter[4096] = {0};
         if (build_allowed_sender_filter(conn, sender_filter, sizeof(sender_filter)) != 0) {
-            WriteLog("[命令处理] 授权号码配置为空或过长，跳过本轮");
+            WriteLog("[Command processing] Allowed sender configuration is empty or too long; skipping this cycle");
             mysql_close(conn);
             Sleep((DWORD)g_cfg.command_interval_sec * 1000);
             continue;
@@ -1560,7 +1560,7 @@ void* SmsCommandWorkerThreadProc(void* lpParam) {
                  "WHERE send_status=-10 AND receive_time < DATE_SUB(NOW(), INTERVAL 10 MINUTE) "
                  "AND sender IN (%s)",
                  sender_filter);
-        db_query_with_reconnect(&conn, recovery_query, "命令恢复");
+        db_query_with_reconnect(&conn, recovery_query, "Command recovery");
 
         char query[8192];
         snprintf(query, sizeof(query),
@@ -1571,7 +1571,7 @@ void* SmsCommandWorkerThreadProc(void* lpParam) {
                  "ORDER BY id ASC LIMIT %d",
                  sender_filter, g_cfg.command_batch_size);
 
-        if (db_query_with_reconnect(&conn, query, "命令处理") == 0) {
+        if (db_query_with_reconnect(&conn, query, "Command processing") == 0) {
             MYSQL_RES *result = mysql_store_result(conn);
             if (result) {
                 int success_count = 0;
@@ -1585,7 +1585,7 @@ void* SmsCommandWorkerThreadProc(void* lpParam) {
                 mysql_free_result(result);
                 if (success_count > 0) cache_full_refresh();
             } else {
-                WriteLog("[命令处理] mysql_store_result 失败: %s", mysql_error(conn));
+                WriteLog("[Command processing] mysql_store_result failed: %s", mysql_error(conn));
             }
         }
         mysql_close(conn);
@@ -1597,18 +1597,18 @@ void* SmsCommandWorkerThreadProc(void* lpParam) {
         }
         if (!g_hStopEvent) Sleep(wait_ms);
     }
-    WriteLog("[命令处理] 后台线程已停止");
+    WriteLog("[Command processing] Background thread stopped");
     return NULL;
 }
 
 // ===================== 独立的后台异步微信发送线程 =====================
 void* WeChatAsyncPushThreadProc(void* lpParam) {
     (void)lpParam;
-    WriteLog("[后台线程] 异步微信下发推送的主控消费引擎已成功挂载运行");
+    WriteLog("[Background thread] Asynchronous WeChat sender started");
     
     // 等待3秒让系统完全初始化
     Sleep(3000);
-    WriteLog("[后台线程] 初始化等待完成，开始进入主消费循环");
+    WriteLog("[Background thread] Initialization wait complete; entering main loop");
 
     while (1) {
         if (g_hStopEvent &&
@@ -1618,19 +1618,19 @@ void* WeChatAsyncPushThreadProc(void* lpParam) {
 
         MYSQL *async_mysql = db_connect();
         if (!async_mysql) {
-            WriteLog("[后台线程] 数据库连接失败，2秒后重试");
+            WriteLog("[Background thread] Database connection failed; retrying in 2 seconds");
             Sleep(2000); 
             continue;
         }
 
-        // WriteLog("[后台线程] 扫描待发送消息队列...");
+        // WriteLog("[Background thread] Scanning message queue...");
         const char *sql =
             "SELECT id, target_wxid, message_content FROM decoded_sms "
             "WHERE send_status=0 AND sender='106589665811' "
             "AND LOCATE('_smsroute', LOWER(LTRIM(message_content)))<>1 "
             "AND LOCATE('_smsregister', LOWER(LTRIM(message_content)))<>1 "
             "ORDER BY id ASC LIMIT 50;";
-        if (db_query_with_reconnect(&async_mysql, sql, "后台线程") == 0) {
+        if (db_query_with_reconnect(&async_mysql, sql, "Background thread") == 0) {
             MYSQL_RES *res = mysql_store_result(async_mysql);
             if (res) {
                 int row_count = 0;
@@ -1641,45 +1641,45 @@ void* WeChatAsyncPushThreadProc(void* lpParam) {
                     const char *target_wxid = row[1]; 
                     const char *content = row[2];
                     int ret_code = 0;
-                    WriteLog("[下发队列] 扫到待发送任务 (ID: %d), 提取接收群: %s", id, target_wxid);
+                    WriteLog("[Send queue] Found pending message (ID: %d), target group: %s", id, target_wxid);
                     ret_code = send_wechat_message(target_wxid, content);
                     if (ret_code == 0) {
-                        WriteLog("[下发成功] 目标微信群已安全接收 (明文数据表ID: %d)", id);
+                        WriteLog("[Send success] Target WeChat group received message (row ID: %d)", id);
                         char up_sql[128]; 
                         snprintf(up_sql, sizeof(up_sql), "UPDATE decoded_sms SET send_status=1 WHERE id=%d", id);
-                        if (db_query_with_reconnect(&async_mysql, up_sql, "后台线程") != 0) {
-                            WriteLog("[后台线程] 更新 send_status 失败，ID=%d", id);
+                        if (db_query_with_reconnect(&async_mysql, up_sql, "Background thread") != 0) {
+                            WriteLog("[Background thread] Failed to update send_status, ID=%d", id);
                             break;
                         }
                     } else if (ret_code == -1) {
-                        WriteLog("[下发阻断] 推送遭遇故障（已触发布局挂起重试策略机制，ID: %d）", id);
+                        WriteLog("[Send failure] Delivery failed; retry handling triggered (ID: %d)", id);
                         break; 
                     } else if (ret_code == -2) {
-                        WriteLog("[下发取消] 推送遭遇不合法消息，ID: %d）", id);
+                        WriteLog("[Send cancelled] Invalid message, ID: %d", id);
                         char up_sql2[128]; 
                         snprintf(up_sql2, sizeof(up_sql2), "UPDATE decoded_sms SET send_status=-2 WHERE id=%d", id);
-                        if (db_query_with_reconnect(&async_mysql, up_sql2, "后台线程") != 0) {
-                            WriteLog("[后台线程] 更新 send_status 失败，ID=%d", id);
+                        if (db_query_with_reconnect(&async_mysql, up_sql2, "Background thread") != 0) {
+                            WriteLog("[Background thread] Failed to update send_status, ID=%d", id);
                             break;
                         }
                     }
                 }
                 mysql_free_result(res);
                 if (row_count == 0) {
-                    ; // WriteLog("[后台线程] 队列为空，无待发送消息");
+                    ; // WriteLog("[Background thread] Queue is empty");
                 }
             } else {
-                WriteLog("[后台线程] mysql_store_result 返回 NULL");
+                WriteLog("[Background thread] mysql_store_result returned NULL");
             }
         } else {
-            WriteLog("[后台线程] 数据库查询失败");
+            WriteLog("[Background thread] Database query failed");
         }
         
         mysql_close(async_mysql);
         Sleep(3000); 
     }
     
-    WriteLog("[后台线程] 异步推送微信服务消费线程已安全终止注销。");
+    WriteLog("[Background thread] Asynchronous WeChat sender stopped");
     return NULL;
 }
 
@@ -1690,64 +1690,64 @@ bool parse_raw_pdu(const char *raw_hex, SMSFrame *frame) {
     uint8_t *bin = NULL; 
     size_t bin_len = 0;
     
-    WriteLog("[PDU剖析] >>>>>>>>>> 开始对原始16进制进行精细化字节级解构 <<<<<<<<<<");
-    WriteLog("[PDU剖析] 原始 HEX 字符串: %s", raw_hex);
+    WriteLog("[PDU parsing] Starting byte-level parsing of raw hexadecimal data");
+    WriteLog("[PDU parsing] Raw hex string: %s", raw_hex);
 
     if (!hex_to_bytes(raw_hex, &bin, &bin_len)) {
-        WriteLog("[PDU剖析] [错误] 无法将16进制输入文本转换为标准二进制流");
+        WriteLog("[PDU parsing] Error: failed to convert hexadecimal input to binary");
         return false;
     }
-    WriteLog("[PDU剖析] 成功转换为二进制字节数组，总长度: %zu 字节", bin_len);
+    WriteLog("[PDU parsing] Converted to binary, length: %zu bytes", bin_len);
     if (bin_len < 2) { free(bin); return false; }
     
     size_t pos = 0; 
     
     // 1. SCA 段解析
     uint8_t sca_len = bin[pos++];   
-    WriteLog("[PDU剖析] [1/9 字段] 短信中心(SCA)长度字节: 0x%02X (%d 字节)", sca_len, sca_len);
+    WriteLog("[PDU parsing] [1/9] SMS center (SCA) length: 0x%02X (%d bytes)", sca_len, sca_len);
     if (pos + sca_len >= bin_len) { 
-        WriteLog("[PDU剖析] [边界错误] SCA长度超出总包范围"); 
+        WriteLog("[PDU parsing] Bounds error: SCA length exceeds packet size");
         free(bin); return false; 
     }
     if (sca_len > 0) {
         char sca_num[32] = {0};
         uint8_t sca_type = bin[pos];
         decode_semi_octet(&bin[pos + 1], (sca_len - 1) * 2, sca_num);
-        WriteLog("[PDU剖析] -> SCA 类型: 0x%02X, SCA 号码: %s", sca_type, sca_num);
+        WriteLog("[PDU parsing] SCA type: 0x%02X, SCA number: %s", sca_type, sca_num);
     }
     pos += sca_len; 
 
     // 2. PDU-Type 解析
     uint8_t first_octet = bin[pos++];  
     bool has_udh = (first_octet & 0x40) ? true : false;  
-    WriteLog("[PDU剖析] [2/9 字段] PDU-Type / First-Octet: 0x%02X (二进制位 6 UDH 标志: %s)", 
-             first_octet, has_udh ? "1 [有UDH头，代表长短信或多媒体]" : "0 [无UDH头，单片短信]");
+    WriteLog("[PDU parsing] [2/9] PDU-Type / First-Octet: 0x%02X (bit 6 UDH flag: %s)",
+             first_octet, has_udh ? "1 [UDH present; multipart or multimedia]" : "0 [no UDH; single-part SMS]");
     if (pos >= bin_len) { free(bin); return false; }
     
     // 3. OA 发送方地址解析
     uint8_t oa_digits = bin[pos++];  
     uint8_t oa_bytes = (oa_digits + 1) / 2; 
     uint8_t oa_type = bin[pos++];
-    WriteLog("[PDU剖析] [3/9 字段] 发送方(OA)长度: %d 位(Digits), 占用空间: %d 字节, OA类型: 0x%02X", 
+    WriteLog("[PDU parsing] [3/9] Sender (OA) length: %d digits, storage: %d bytes, OA type: 0x%02X",
              oa_digits, oa_bytes, oa_type);
     
     if (pos + oa_bytes >= bin_len) { 
-        WriteLog("[PDU剖析] [边界错误] OA实体号码区域溢出"); 
+        WriteLog("[PDU parsing] Bounds error: OA number exceeds packet size");
         free(bin); return false; 
     }
     
     if (oa_digits > 0 && oa_digits < 32) {
         decode_semi_octet(&bin[pos], oa_digits, frame->sender);
-        WriteLog("[PDU剖析] -> 解密出的发送方手机号(OA): %s", frame->sender);
+        WriteLog("[PDU parsing] Decoded sender phone number (OA): %s", frame->sender);
     } else {
         strcpy(frame->sender, "UNKNOWN");
-        WriteLog("[PDU剖析] -> 发送方长度异常，强标记为 UNKNOWN");
+        WriteLog("[PDU parsing] Invalid sender length; marked UNKNOWN");
     }
     pos += oa_bytes; 
 
     // 4. PID 解析
     uint8_t pid = bin[pos++]; 
-    WriteLog("[PDU剖析] [4/9 字段] 协议标识(PID): 0x%02X", pid);
+    WriteLog("[PDU parsing] [4/9] Protocol identifier (PID): 0x%02X", pid);
     if (pos >= bin_len) { free(bin); return false; }
     
     // 5. DCS 编码解析
@@ -1755,25 +1755,25 @@ bool parse_raw_pdu(const char *raw_hex, SMSFrame *frame) {
     bool is_7bit = ((frame->dcs & 0x0C) == 0x00);
     bool is_8bit = ((frame->dcs & 0x0C) == 0x04);
     bool is_ucs2 = ((frame->dcs & 0x0C) == 0x08);
-    WriteLog("[PDU剖析] [5/9 字段] 编码方案(DCS): 0x%02X -> 判定对应格式: %s", 
-             frame->dcs, is_7bit ? "GSM 7-bit (英文字符压缩)" : (is_ucs2 ? "UCS2-BE (双字节中文)" : "8-bit/未知"));
+    WriteLog("[PDU parsing] [5/9] Encoding scheme (DCS): 0x%02X -> format: %s",
+             frame->dcs, is_7bit ? "GSM 7-bit" : (is_ucs2 ? "UCS2-BE" : "8-bit/unknown"));
     if (pos + 7 >= bin_len) { free(bin); return false; }
     
     // 6. SCTS 时间戳解析
     char scts_time[32] = {0};
     decode_semi_octet(&bin[pos], 14, scts_time);
-    WriteLog("[PDU剖析] [6/9 字段] 服务中心时间戳(SCTS)原始序: %s", scts_time);
+    WriteLog("[PDU parsing] [6/9] Raw service center timestamp (SCTS): %s", scts_time);
     pos += 7;  
     
     // 7. UDL 数据区总长解析
     uint8_t udl = bin[pos++];  
     uint8_t *ud_payload = &bin[pos]; 
     size_t ud_len = is_7bit ? ((udl * 7 + 7) / 8) : udl;
-    WriteLog("[PDU剖析] [7/9 字段] 用户数据长度(UDL): 0x%02X (计数单位: %s 为 %d，换算二进制空间: %zu 字节)", 
-             udl, is_7bit ? "字符" : "字节", udl, ud_len);
+    WriteLog("[PDU parsing] [7/9] User data length (UDL): 0x%02X (%s: %d, binary size: %zu bytes)",
+             udl, is_7bit ? "characters" : "bytes", udl, ud_len);
 
     if (pos + ud_len > bin_len) {
-        WriteLog("[PDU剖析] [边界错误] 声明的用户数据空间超出PDU真实物理边界");
+        WriteLog("[PDU parsing] Bounds error: declared user data exceeds PDU size");
         free(bin); return false;
     }
     
@@ -1782,14 +1782,14 @@ bool parse_raw_pdu(const char *raw_hex, SMSFrame *frame) {
     if (has_udh && ud_len > 0) {  
         uint8_t udhl = ud_payload[0];
         udh_total_len = 1 + udhl;
-        WriteLog("[PDU剖析] [8/9 字段] 检测到用户数据头(UDH)！UDHL长度指示: %d 字节, UDH总占位: %zu 字节", udhl, udh_total_len);
+        WriteLog("[PDU parsing] [8/9] User data header (UDH) found; UDHL: %d bytes, total UDH: %zu bytes", udhl, udh_total_len);
         
         if (udhl > 0 && udhl + 1 <= ud_len) {
             size_t ie_pos = 1;
             while (ie_pos + 2 <= (size_t)udhl + 1) {
                 uint8_t iei = ud_payload[ie_pos]; 
                 uint8_t iedl = ud_payload[ie_pos + 1];
-                WriteLog("[PDU剖析] └── UDH 信息元素节点 -> IEI(标识): 0x%02X, IEDL(数据长度): %d", iei, iedl);
+                WriteLog("[PDU parsing] UDH information element -> IEI: 0x%02X, IEDL: %d", iei, iedl);
                 
                 if (ie_pos + 2 + iedl > (size_t)udhl + 1) break;
                 
@@ -1799,7 +1799,7 @@ bool parse_raw_pdu(const char *raw_hex, SMSFrame *frame) {
                     frame->ref_num = ud_payload[ie_pos + 2]; 
                     frame->total_parts = ud_payload[ie_pos + 3]; 
                     frame->part_num = ud_payload[ie_pos + 4];
-                    WriteLog("[PDU剖析]     └── [长短信匹配成功] 8位Ref标识: %d, 总片数: %d, 当前片序: %d", 
+                    WriteLog("[PDU parsing] Multipart SMS: 8-bit ref: %d, total parts: %d, current part: %d",
                              frame->ref_num, frame->total_parts, frame->part_num);
                     break;
                 } else if (iei == 0x08 && iedl == 0x04) { 
@@ -1808,7 +1808,7 @@ bool parse_raw_pdu(const char *raw_hex, SMSFrame *frame) {
                     frame->ref_num = (ud_payload[ie_pos + 2] << 8) | ud_payload[ie_pos + 3]; 
                     frame->total_parts = ud_payload[ie_pos + 4]; 
                     frame->part_num = ud_payload[ie_pos + 5];
-                    WriteLog("[PDU剖析]     └── [长短信匹配成功] 16位大Ref标识: %d, 总片数: %d, 当前片序: %d", 
+                    WriteLog("[PDU parsing] Multipart SMS: 16-bit ref: %d, total parts: %d, current part: %d",
                              frame->ref_num, frame->total_parts, frame->part_num);
                     break;
                 }
@@ -1827,7 +1827,7 @@ bool parse_raw_pdu(const char *raw_hex, SMSFrame *frame) {
                 frame->text_units = frame->data_len;
             }
         } else {
-            WriteLog("[PDU剖析] [格式错误] UDH声明区长度异常");
+            WriteLog("[PDU parsing] Format error: invalid declared UDH length");
             free(bin); return false;
         }
     } else {  
@@ -1838,7 +1838,7 @@ bool parse_raw_pdu(const char *raw_hex, SMSFrame *frame) {
     }
     
     // 9. 纯正文 Payload 区域截取
-    WriteLog("[PDU剖析] [9/9 字段] 剥离全部协议头后，锁定的纯正文(UserData)物理净荷跨度: %zu 字节", frame->data_len);
+    WriteLog("[PDU parsing] [9/9] User data payload size after headers: %zu bytes", frame->data_len);
     if (frame->data_len > sizeof(frame->msg_data) - 1) 
         frame->data_len = sizeof(frame->msg_data) - 1;
     
@@ -1859,8 +1859,8 @@ bool parse_raw_pdu(const char *raw_hex, SMSFrame *frame) {
     for(size_t x = 0; x < (frame->data_len > 32 ? 32 : frame->data_len); x++) {
         sprintf(raw_ud_hex + strlen(raw_ud_hex), "%02X ", frame->msg_data[x]);
     }
-    WriteLog("[PDU剖析] 用户未解码正文前32字节流快照: [ %s%s]", raw_ud_hex, frame->data_len > 32 ? "..." : "");
-    WriteLog("[PDU剖析] >>>>>>>>>> 核心字段切片完毕，交付上层解码组装区 <<<<<<<<<<\n");
+    WriteLog("[PDU parsing] First 32 bytes of raw user data: [ %s%s]", raw_ud_hex, frame->data_len > 32 ? "..." : "");
+    WriteLog("[PDU parsing] Field parsing complete; passing data for decoding and assembly\n");
     
     free(bin);
     return (!frame->is_concat || (frame->total_parts > 0 && frame->part_num <= frame->total_parts));
@@ -1868,14 +1868,14 @@ bool parse_raw_pdu(const char *raw_hex, SMSFrame *frame) {
 
 void CloseCurrentSerial() { 
     if (hSerial != INVALID_HANDLE_VALUE) { 
-        WriteLog("[串口通信] 正在安全释放并且关闭当前独占的硬件串行端口...");
+        WriteLog("[Serial] Releasing and closing the serial port...");
         CloseHandle(hSerial); 
         hSerial = INVALID_HANDLE_VALUE; 
     } 
 }
 
 HANDLE OpenSingleCom(LPCWSTR portName, DWORD baud) {
-    WriteLog("[硬件链路] 正在尝试建立与终端串口 %ws 的独占式通信握手...", portName);
+    WriteLog("[Hardware] Opening exclusive connection to serial port %ws...", portName);
     HANDLE h = CreateFileW(portName, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) return INVALID_HANDLE_VALUE;
     
@@ -1927,7 +1927,7 @@ BOOL TestComHasModule(HANDLE hCom) {
 
 BOOL AutoDetectComPort() {
     WCHAR portName[32];
-    WriteLog("[硬件探测] 启动Air780串口自动巡检，探测区间 [COM1 ~ COM%d]...", MAX_COM_NUM);
+    WriteLog("[Hardware detection] Scanning for Air780 serial ports [COM1 ~ COM%d]...", MAX_COM_NUM);
     for (int i = 1; i <= MAX_COM_NUM; i++) {
         swprintf_s(portName, sizeof(portName) / sizeof(portName[0]), L"COM%d", i);
         HANDLE hTest = OpenSingleCom(portName, BAUD_RATE);
@@ -1935,12 +1935,12 @@ BOOL AutoDetectComPort() {
         if (TestComHasModule(hTest)) { 
             wcscpy_s(g_ValidComPort, _countof(g_ValidComPort), portName); 
             CloseHandle(hTest); 
-            WriteLog("[硬件探测] 成功发现Air780模组硬件实体！锁定的目标端口为: %ws", portName);
+            WriteLog("[Hardware detection] Air780 module found on port: %ws", portName);
             return TRUE; 
         }
         CloseHandle(hTest);
     }
-    WriteLog("[硬件探测] 严重警告：遍历完全部常用端口，均未寻寻找有效的Air780应答模块！");
+    WriteLog("[Hardware detection] Warning: no responding Air780 module found on scanned ports");
     return FALSE;
 }
 
@@ -2025,7 +2025,7 @@ static void flush_incomplete_pending_sms(PendingSMS *node) {
 }
 
 void handle_sms_frame(int raw_table_id, SMSFrame *frame) {
-    WriteLog("[帧跟踪] raw_id=%d sender=%s concat=%d ref=%d part=%d/%d dcs=0x%02X payload=%zu units=%zu shift=%zu",
+    WriteLog("[Frame trace] raw_id=%d sender=%s concat=%d ref=%d part=%d/%d dcs=0x%02X payload=%zu units=%zu shift=%zu",
              raw_table_id,
              frame->sender,
              frame->is_concat ? 1 : 0,
@@ -2039,7 +2039,7 @@ void handle_sms_frame(int raw_table_id, SMSFrame *frame) {
 
     if (!frame->is_concat) {
         char utf8_buf[4096];
-        WriteLog("[单片短信] 判定为单体标准短消息，直接切入解码分发...");
+        WriteLog("[Single-part SMS] Decoding and routing message...");
         
         bool success = false;
         if ((frame->dcs & 0x0C) == 0x00) {
@@ -2053,20 +2053,20 @@ void handle_sms_frame(int raw_table_id, SMSFrame *frame) {
             dispatch_decoded_sms(frame->sender, 0, false, utf8_buf, 0);
             char sql[128]; 
             snprintf(sql, sizeof(sql), "UPDATE raw_sms SET status=1 WHERE id=%d", raw_table_id); 
-            if (db_query_with_reconnect(&mysql, sql, "短信状态") != 0) {
-                WriteLog("[短信状态] 更新 raw_sms 状态失败，ID=%d", raw_table_id);
+            if (db_query_with_reconnect(&mysql, sql, "SMS status") != 0) {
+                WriteLog("[SMS status] Failed to update raw_sms status, ID=%d", raw_table_id);
             }
         }
         return;
     }
     
-    WriteLog("[长短信合并] 针对长短信分片进行多路复用链表寻址。Ref: %d", frame->ref_num);
+    WriteLog("[Multipart SMS] Looking up message fragments, ref: %d", frame->ref_num);
     PendingSMS *target = NULL;
     for(PendingSMS *c = pending_queue_head; c; c = c->next) {
         if(strcmp(c->sender, frame->sender) == 0 && c->ref_num == frame->ref_num) { target = c; break; }
     }
     if(!target) {
-        WriteLog("[长短信合并] 该Ref %d 首块分片抵达，开辟新的内存缓冲槽中...", frame->ref_num);
+        WriteLog("[Multipart SMS] First fragment for ref %d received; creating buffer...", frame->ref_num);
         target = calloc(1, sizeof(PendingSMS)); 
         strcpy(target->sender, frame->sender);
         target->ref_num = frame->ref_num; 
@@ -2080,7 +2080,7 @@ void handle_sms_frame(int raw_table_id, SMSFrame *frame) {
     }
 
     if (target) {
-        WriteLog("[长短信合并] 命中缓冲槽 Ref=%d sender=%s 当前已到达=%d/%d 首片已等待=%lld秒",
+        WriteLog("[Multipart SMS] Buffer found ref=%d sender=%s received=%d/%d first_part_wait=%lld seconds",
                  target->ref_num,
                  target->sender,
                  target->arrived_count,
@@ -2090,7 +2090,7 @@ void handle_sms_frame(int raw_table_id, SMSFrame *frame) {
     
     for(SMSPartNode *p = target->parts_head; p; p = p->next) { 
         if(p->part_num == frame->part_num) {
-            WriteLog("[长短信合并] 查重忽略：当前分片号 %d 早已存在内存中", frame->part_num);
+            WriteLog("[Multipart SMS] Duplicate fragment %d ignored", frame->part_num);
             return; 
         }
     }
@@ -2117,7 +2117,7 @@ void handle_sms_frame(int raw_table_id, SMSFrame *frame) {
         np->next = cur->next; cur->next = np;
     }
     target->arrived_count++;
-    WriteLog("[长短信合并] 分片切片挂载成功 (%d/%d)。", target->arrived_count, target->total_parts);
+    WriteLog("[Multipart SMS] Fragment stored (%d/%d)", target->arrived_count, target->total_parts);
 
     if (target->arrived_count < target->total_parts) {
         char missing_parts[256] = {0};
@@ -2139,18 +2139,18 @@ void handle_sms_frame(int raw_table_id, SMSFrame *frame) {
                 used += (size_t)w;
             }
         }
-        WriteLog("[长短信合并] Ref=%d 仍在等待分片: [%s]", target->ref_num,
+        WriteLog("[Multipart SMS] Ref=%d still waiting for parts: [%s]", target->ref_num,
                  missing_parts[0] ? missing_parts : "unknown");
     }
     
     char sql[128]; 
     snprintf(sql, sizeof(sql), "UPDATE raw_sms SET status=1 WHERE id=%d", raw_table_id); 
-    if (db_query_with_reconnect(&mysql, sql, "短信状态") != 0) {
-        WriteLog("[短信状态] 更新 raw_sms 状态失败，ID=%d", raw_table_id);
+    if (db_query_with_reconnect(&mysql, sql, "SMS status") != 0) {
+        WriteLog("[SMS status] Failed to update raw_sms status, ID=%d", raw_table_id);
     }
 
     if(target->arrived_count == target->total_parts) {
-        WriteLog("[长短信合并] 欢呼吧！所有关联分片已全数集结完毕，启动数据流拼装组装...");
+        WriteLog("[Multipart SMS] All fragments received; assembling message...");
         char *utf8 = decode_pending_parts(target);
         if (utf8) {
             dispatch_decoded_sms(target->sender, target->ref_num, target->is_16bit_ref, utf8, 0);
@@ -2165,7 +2165,7 @@ void run_garbage_collection() {
     while(curr) { 
         PendingSMS *next = curr->next; 
         if(now - curr->first_seen > g_cfg.segment_timeout_sec) { 
-            WriteLog("[内存降噪] 发现超时的残缺长短信片段（Ref: %d, 号码: %s），执行强行销毁清洗", 
+            WriteLog("[Memory cleanup] Discarding expired incomplete multipart SMS (ref: %d, sender: %s)",
                      curr->ref_num, curr->sender);
             flush_incomplete_pending_sms(curr);
             free_pending_sms(curr); 
@@ -2187,7 +2187,7 @@ void ParsePduSmsResponse(char* atResp) {
     if (inLen == 0) return;
 
     if (strstr(atResp, "+CMT:") || strstr(atResp, "ERROR")) {
-        WriteLog("[解析入口] 收到关键串口片段 %zu字节 cmt=%d",
+        WriteLog("[Parser] Received serial fragment %zu bytes cmt=%d",
                  inLen, isLiveCmtReport ? 1 : 0);
     }
 
@@ -2205,7 +2205,7 @@ void ParsePduSmsResponse(char* atResp) {
             streamLen -= drop;
         }
         streamBuf[streamLen] = '\0';
-        WriteLog("[串口缓冲] 接收缓冲区接近满载，已丢弃最旧 %zu 字节以维持连续读取", drop);
+        WriteLog("[Serial buffer] Receive buffer nearly full; discarded oldest %zu bytes", drop);
     }
 
     memcpy(streamBuf + streamLen, atResp, inLen);
@@ -2232,31 +2232,31 @@ void ParsePduSmsResponse(char* atResp) {
                 /* Ignore noisy modem indication lines unrelated to SMS payload. */
             } else if (strstr(line, "+CMT:") != NULL) {
                 isLiveCmtReport = true;
-                WriteLog("[数据流流向] 判定输出为 -> [实时主动通知上报 (+CMT事件)]");
+                WriteLog("[Data flow] Received live notification (+CMT event)");
             } else if (isLiveCmtReport && strlen(line) > 10 && !strstr(line, "OK")) {
-                WriteLog("[数据落库] PDU原始串送入缓冲层: %s", line);
+                WriteLog("[Database insert] Raw PDU: %s", line);
                 char sql[AT_BUF + 256], raw_esc[AT_BUF];
                 mysql_real_escape_string(mysql, raw_esc, line, strlen(line));
 
                 sprintf(sql, "INSERT INTO raw_sms(msg_index, raw_content, status) VALUES(0, '%s', 0)", raw_esc);
 
-                if (db_query_with_reconnect(&mysql, sql, "数据落库") == 0) {
+                if (db_query_with_reconnect(&mysql, sql, "Database insert") == 0) {
                     int last_id = (int)mysql_insert_id(mysql);
-                    WriteLog("[数据落库] 原始PDU成功持久化存储至表 raw_sms (分配的自增ID: %d)", last_id);
+                    WriteLog("[Database insert] Raw PDU stored in raw_sms (ID: %d)", last_id);
                     SMSFrame frame;
                     if (parse_raw_pdu(line, &frame)) {
                         handle_sms_frame(last_id, &frame);
                     } else {
-                        WriteLog("[PDU致命错] parse_raw_pdu 解码引擎异常崩溃，无法完成解构！");
+                        WriteLog("[PDU error] parse_raw_pdu failed to decode the PDU");
                     }
                 } else {
-                    WriteLog("[数据库异常] 写入原始数据表 raw_sms 发生阻塞错误: %s", mysql_error(mysql));
+                    WriteLog("[Database error] Failed to insert raw_sms: %s", mysql_error(mysql));
                 }
 
                 isLiveCmtReport = false;
-                WriteLog("[解析状态] 当前PDU处理闭环结束，状态复位 cmt=%d", isLiveCmtReport ? 1 : 0);
+                WriteLog("[Parser] PDU processing complete; state reset cmt=%d", isLiveCmtReport ? 1 : 0);
             } else if (strlen(line) > 0 && strstr(line, "OK") == NULL && strstr(line, "+CIEV:") == NULL) {
-                WriteLog("[解析旁路] 行未进入PDU流程 cmt=%d line=%s",
+                WriteLog("[Parser] Line skipped by PDU processing cmt=%d line=%s",
                          isLiveCmtReport ? 1 : 0,
                          line);
             }
@@ -2268,14 +2268,14 @@ void ParsePduSmsResponse(char* atResp) {
     }
 
     if (parsedLineCount > 0) {
-        WriteLog("[解析统计] 本轮解析完成 行数=%zu 剩余缓冲=%zu cmt=%d",
+        WriteLog("[Parser] Cycle complete lines=%zu remaining_buffer=%zu cmt=%d",
                  parsedLineCount, streamLen - cursor, isLiveCmtReport ? 1 : 0);
     }
 
     if (cursor == 0 && streamLen > 0) {
         DWORD nowTick = GetTickCount();
         if (nowTick - lastPartialLogTick >= 5000) {
-            WriteLog("[解析等待] 缓冲中存在未闭合行，等待更多字节拼接。当前缓冲=%zu 字节", streamLen);
+            WriteLog("[Parser] Incomplete line; waiting for more bytes. Buffer=%zu bytes", streamLen);
             lastPartialLogTick = nowTick;
         }
     }
@@ -2290,20 +2290,20 @@ void ParsePduSmsResponse(char* atResp) {
 
 // ===================== 系统初始化与数据表建立 =====================
 BOOL TablesAndMysqlInit() {
-    WriteLog("[初始化] 正在构建后端底层关联数据源的连通性...");
+    WriteLog("[Initialization] Connecting to the database...");
     mysql = db_connect(); 
     if (!mysql) return FALSE;
         
-    if (db_query_with_reconnect(&mysql, "CREATE TABLE IF NOT EXISTS raw_sms (id INT AUTO_INCREMENT PRIMARY KEY, msg_index INT, raw_content TEXT, receive_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, status INT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;", "初始化") != 0) {
+    if (db_query_with_reconnect(&mysql, "CREATE TABLE IF NOT EXISTS raw_sms (id INT AUTO_INCREMENT PRIMARY KEY, msg_index INT, raw_content TEXT, receive_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, status INT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;", "Initialization") != 0) {
         return FALSE;
     }
-    if (db_query_with_reconnect(&mysql, "CREATE TABLE IF NOT EXISTS decoded_sms (id INT AUTO_INCREMENT PRIMARY KEY, sender VARCHAR(32), ref_num INT, is_16bit TINYINT, message_content TEXT, target_wxid VARCHAR(128), send_status INT DEFAULT 0, receive_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;", "初始化") != 0) {
+    if (db_query_with_reconnect(&mysql, "CREATE TABLE IF NOT EXISTS decoded_sms (id INT AUTO_INCREMENT PRIMARY KEY, sender VARCHAR(32), ref_num INT, is_16bit TINYINT, message_content TEXT, target_wxid VARCHAR(128), send_status INT DEFAULT 0, receive_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;", "Initialization") != 0) {
         return FALSE;
     }
-    db_query_with_reconnect(&mysql, "ALTER TABLE decoded_sms ADD COLUMN target_wxid VARCHAR(128);", "初始化");
-    db_query_with_reconnect(&mysql, "ALTER TABLE decoded_sms ADD COLUMN send_status INT DEFAULT 0;", "初始化");
+    db_query_with_reconnect(&mysql, "ALTER TABLE decoded_sms ADD COLUMN target_wxid VARCHAR(128);", "Initialization");
+    db_query_with_reconnect(&mysql, "ALTER TABLE decoded_sms ADD COLUMN send_status INT DEFAULT 0;", "Initialization");
     
-    WriteLog("[初始化] 基础核心业务数据依赖表检查/创建完毕，连接就绪");
+    WriteLog("[Initialization] Required SMS tables checked/created; connection ready");
     return TRUE;
 }
 
@@ -2313,13 +2313,13 @@ void ServiceWorkLoop() {
         bool init_ok = true;
 
         if (!AutoDetectComPort()) {
-            WriteLog("[服务核心] [启动重试] 未找到可用Air780串口，5秒后重试");
+            WriteLog("[Service] Air780 serial port not found; retrying in 5 seconds");
             init_ok = false;
         } else if ((hSerial = OpenSingleCom(g_ValidComPort, BAUD_RATE)) == INVALID_HANDLE_VALUE) {
-            WriteLog("[服务核心] [启动重试] 串口打开失败，5秒后重试");
+            WriteLog("[Service] Failed to open serial port; retrying in 5 seconds");
             init_ok = false;
         } else if (!TablesAndMysqlInit()) {
-            WriteLog("[服务核心] [启动重试] 数据库初始化失败，5秒后重试");
+            WriteLog("[Service] Database initialization failed; retrying in 5 seconds");
             init_ok = false;
         }
 
@@ -2342,37 +2342,37 @@ void ServiceWorkLoop() {
         }
     }
 
-    WriteLog("[服务核心] 通信总线已打通。准备对Air780配置高频主动上报机制参数...");
+    WriteLog("[Service] Connection ready; configuring Air780 notifications...");
     
     char buf[32] = {0};
     
     if (!SerialWriteAll(hSerial, "AT+CMGF=0\r\n", 11)) {
-        WriteLog("[配置失败] AT+CMGF=0 下发失败，串口写入异常");
+        WriteLog("[Configuration error] Failed to write AT+CMGF=0 to serial port");
         return;
     }
     if (SerialCollectUntilQuiet(hSerial, buf, sizeof(buf), 1500, 150) && strstr(buf, "OK"))
-        WriteLog("[配置注入] AT+CMGF=0 切换至高效PDU模式命令下发成功");
+        WriteLog("[Configuration] AT+CMGF=0 PDU mode configured");
     else {
-        WriteLog("[配置失败] AT+CMGF=0 响应未通过。模组初始化流发生阻断");
+        WriteLog("[Configuration error] AT+CMGF=0 response rejected; modem initialization blocked");
         return;
     }
     
     if (!SerialWriteAll(hSerial, "AT+CNMI=2,2,0,0,0\r\n", 19)) {
-        WriteLog("[配置失败] AT+CNMI 下发失败，串口写入异常");
+        WriteLog("[Configuration error] Failed to write AT+CNMI to serial port");
         return;
     }
     buf[0] = '\0';
     if (SerialCollectUntilQuiet(hSerial, buf, sizeof(buf), 1500, 150) && strstr(buf, "OK"))
-        WriteLog("[配置注入] AT+CNMI=2,2,0,0,0 芯片URC直达串口上报指令注入成功");
+        WriteLog("[Configuration] AT+CNMI=2,2,0,0,0 notifications configured");
     else {
-        WriteLog("[配置失败] AT+CNMI 配置未获OK核准。将丢失实时通知功能");
+        WriteLog("[Configuration error] AT+CNMI did not return OK; live notifications may be unavailable");
         return;
     }
 
     PurgeComm(hSerial, PURGE_RXCLEAR | PURGE_TXCLEAR);
-    WriteLog("[服务核心] ===============================================");
-    WriteLog("[服务核心]   主循环就绪：系统切换进入100ms双保险高频轮询模式");
-    WriteLog("[服务核心] ===============================================");
+    WriteLog("[Service] ===============================================");
+    WriteLog("[Service] Main loop ready; polling every 100ms");
+    WriteLog("[Service] ===============================================");
 
     while (1) {
         char resp[AT_BUF] = {0};
@@ -2400,7 +2400,7 @@ void ServiceWorkLoop() {
             lastRxTick = GetTickCount();
             int hasCmt = strstr(resp, "+CMT:") ? 1 : 0;
             int hasOk = strstr(resp, "OK") ? 1 : 0;
-            WriteLog("[接收主循环] 本轮串口收包 %zu字节 CMT=%d OK=%d",
+            WriteLog("[Receive loop] Serial data received %zu bytes CMT=%d OK=%d",
                      rxLen, hasCmt, hasOk);
 
             if (hasCmt) {
@@ -2413,7 +2413,7 @@ void ServiceWorkLoop() {
         } else {
             DWORD nowTick = GetTickCount();
             if (nowTick - lastIdleLogTick >= 15000) {
-                WriteLog("[接收主循环] 空闲中：连续未收包时长=%lu ms", (unsigned long)(nowTick - lastRxTick));
+                WriteLog("[Receive loop] Idle: no data received for %lu ms", (unsigned long)(nowTick - lastRxTick));
                 lastIdleLogTick = nowTick;
             }
         }
@@ -2426,34 +2426,34 @@ void ServiceWorkLoop() {
                 char setAck[BUF_LEN] = {0};
                 char cpms[BUF_LEN] = {0};
 
-                WriteLog("[URC自愈] 连续%lu ms 未检测到 +CMT，触发CNMI自检与重置（OK计数=%d）",
+                WriteLog("[URC recovery] No +CMT for %lu ms; checking and resetting CNMI (OK count=%d)",
                          (unsigned long)noSmsMs, onlyOkPollStreak);
 
                 if (SerialWriteAll(hSerial, "AT+CPMS?\r\n", 10) &&
                     SerialCollectUntilQuiet(hSerial, cpms, sizeof(cpms), 1200, 120)) {
                     char p0[256];
                     BuildPreview(cpms, p0, sizeof(p0));
-                    WriteLog("[URC自愈] AT+CPMS? 响应: %s", p0[0] ? p0 : "<empty>");
+                    WriteLog("[URC recovery] AT+CPMS? response: %s", p0[0] ? p0 : "<empty>");
                 } else {
-                    WriteLog("[URC自愈] AT+CPMS? 查询失败");
+                    WriteLog("[URC recovery] AT+CPMS? query failed");
                 }
 
                 if (SerialWriteAll(hSerial, "AT+CNMI?\r\n", 10) &&
                     SerialCollectUntilQuiet(hSerial, chk, sizeof(chk), 1200, 120)) {
                     char preview[256];
                     BuildPreview(chk, preview, sizeof(preview));
-                    WriteLog("[URC自愈] AT+CNMI? 响应: %s", preview[0] ? preview : "<empty>");
+                    WriteLog("[URC recovery] AT+CNMI? response: %s", preview[0] ? preview : "<empty>");
                 } else {
-                    WriteLog("[URC自愈] AT+CNMI? 查询失败");
+                    WriteLog("[URC recovery] AT+CNMI? query failed");
                 }
 
                 if (SerialWriteAll(hSerial, "AT+CNMI=2,2,0,0,0\r\n", 19) &&
                     SerialCollectUntilQuiet(hSerial, setAck, sizeof(setAck), 1200, 120)) {
                     char preview2[256];
                     BuildPreview(setAck, preview2, sizeof(preview2));
-                    WriteLog("[URC自愈] CNMI重置响应: %s", preview2[0] ? preview2 : "<empty>");
+                    WriteLog("[URC recovery] CNMI reset response: %s", preview2[0] ? preview2 : "<empty>");
                 } else {
-                    WriteLog("[URC自愈] CNMI重置失败，串口可能处于异常状态");
+                    WriteLog("[URC recovery] CNMI reset failed; serial port may be in an error state");
                 }
 
                 lastCnmiCheckTick = nowTick;
@@ -2470,7 +2470,7 @@ void ServiceWorkLoop() {
 // ===================== Windows 服务基础框架 =====================
 DWORD WINAPI ServiceHandlerEx(DWORD dwControl, DWORD dwEventType, LPVOID lpEventData, LPVOID lpContext) {
     if (dwControl == SERVICE_CONTROL_STOP) {
-        WriteLog("[系统控制] 接收到 Windows 服务控制中心发出的 [STOP] 停机指令...");
+        WriteLog("[Service control] Received STOP request from Windows Service Control Manager...");
         g_ServiceStatus.dwCurrentState = SERVICE_STOP_PENDING; 
         SetServiceStatus(g_hStatusHandle, &g_ServiceStatus);
         SetEvent(g_hStopEvent); return NO_ERROR;
@@ -2497,37 +2497,37 @@ void CoreBusinessInit() {
         printf("[WARN] failed to open log file: %s\n", g_cfg.log_path);
     }
 
-    WriteLog("[配置] WECHAT_SEND_API_URL=%s", g_cfg.wechat_send_api_url);
-    WriteLog("[配置] WECHAT_EXEC_SQL_URL=%s", g_cfg.wechat_exec_sql_url);
-    WriteLog("[配置] FALLBACK_WXID=%s", g_cfg.fallback_wxid);
-    WriteLog("[配置] DB_HOST=%s DB_NAME=%s DB_USER=%s", g_cfg.db_host, g_cfg.db_name, g_cfg.db_user);
-    WriteLog("[配置] ALLOWED_SENDERS=%s COMMAND_INTERVAL_SEC=%d COMMAND_BATCH_SIZE=%d",
+    WriteLog("[Configuration] WECHAT_SEND_API_URL=%s", g_cfg.wechat_send_api_url);
+    WriteLog("[Configuration] WECHAT_EXEC_SQL_URL=%s", g_cfg.wechat_exec_sql_url);
+    WriteLog("[Configuration] FALLBACK_WXID=%s", g_cfg.fallback_wxid);
+    WriteLog("[Configuration] DB_HOST=%s DB_NAME=%s DB_USER=%s", g_cfg.db_host, g_cfg.db_name, g_cfg.db_user);
+    WriteLog("[Configuration] ALLOWED_SENDERS=%s COMMAND_INTERVAL_SEC=%d COMMAND_BATCH_SIZE=%d",
              g_cfg.allowed_senders, g_cfg.command_interval_sec, g_cfg.command_batch_size);
-    WriteLog("[配置] LOG_PATH=%s CACHE_REFRESH_INTERVAL_SEC=%d SEGMENT_TIMEOUT_SEC=%d",
+    WriteLog("[Configuration] LOG_PATH=%s CACHE_REFRESH_INTERVAL_SEC=%d SEGMENT_TIMEOUT_SEC=%d",
              g_cfg.log_path, g_cfg.cache_refresh_interval_sec, g_cfg.segment_timeout_sec);
 
-    WriteLog("[核心装载] ----------------------------------------------------");
-    WriteLog("[核心装载] 初始化事件触发：正在全量拉取MySQL本地路由映射表数据...");
+    WriteLog("[Startup] ----------------------------------------------------");
+    WriteLog("[Startup] Loading MySQL routing mappings...");
     cache_full_refresh();
 
     g_cache_thread = CreateThread(NULL, 0, CacheRefreshThreadProc, NULL, 0, NULL);
     if (!g_cache_thread) {
-        WriteLog("[核心装载] [严重错误] 路由缓存刷新线程挂载失败！");
+        WriteLog("[Startup] Error: failed to start route cache refresh thread");
     }
     
     if (pthread_create(&g_push_thread, NULL, WeChatAsyncPushThreadProc, NULL) == 0) {
         g_push_thread_started = true;
     } else {
-        WriteLog("[核心装载] [严重错误] 独立的 pthread 异步微信消费引擎挂载流产！");
+        WriteLog("[Startup] Error: failed to start asynchronous WeChat sender thread");
     }
 
     if (pthread_create(&g_command_thread, NULL, SmsCommandWorkerThreadProc, NULL) == 0) {
         g_command_thread_started = true;
     } else {
-        WriteLog("[核心装载] [严重错误] 短信命令消费线程挂载失败！");
+        WriteLog("[Startup] Error: failed to start SMS command thread");
     }
 
-    WriteLog("[核心装载] 所有基础设施线程均安全挂载，网关框架开始平稳接管业务。");
+    WriteLog("[Startup] Infrastructure threads started; gateway is ready");
 }
 
 static void StopBackgroundThreads(void) {
@@ -2572,7 +2572,7 @@ int main(int argc, char* argv[]) {
         GetModuleFileNameW(NULL, binPath, _countof(binPath));
         SC_HANDLE hSCM = OpenSCManagerW(NULL, NULL, SC_MANAGER_ALL_ACCESS);
         if (!hSCM) {
-            printf("打开SCM失败，错误码=%lu\n", (unsigned long)GetLastError());
+            printf("Failed to open Service Control Manager, error code=%lu\n", (unsigned long)GetLastError());
             return 1;
         }
 
@@ -2602,11 +2602,11 @@ int main(int argc, char* argv[]) {
                 ChangeServiceConfig2W(hS, SERVICE_CONFIG_DESCRIPTION, &desc);
                 CloseServiceHandle(hS);
                 CloseServiceHandle(hSCM);
-                printf("服务安装成功！\n");
+                printf("Service installed successfully.\n");
                 return 0;
             }
 
-            printf("服务安装失败，错误码=%lu\n", (unsigned long)GetLastError());
+            printf("Failed to install service, error code=%lu\n", (unsigned long)GetLastError());
             CloseServiceHandle(hSCM);
             return 1;
         } else if (_stricmp(argv[1], "uninstall") == 0) {
@@ -2617,18 +2617,18 @@ int main(int argc, char* argv[]) {
                 DeleteService(hS);
                 CloseServiceHandle(hS);
                 CloseServiceHandle(hSCM);
-                printf("服务卸载成功！\n");
+                printf("Service uninstalled successfully.\n");
                 return 0;
             }
 
-            printf("服务卸载失败，错误码=%lu\n", (unsigned long)GetLastError());
+            printf("Failed to uninstall service, error code=%lu\n", (unsigned long)GetLastError());
             CloseServiceHandle(hSCM);
             return 1;
         } 
         else if (_stricmp(argv[1], "debug") == 0) {
             g_bDebugMode = true;
             printf("==================================================\n");
-            printf("  正在进入控制台实时调试模式 (按下 Ctrl+C 退出)   \n");
+            printf("  Entering console debug mode (press Ctrl+C to exit)   \n");
             printf("==================================================\n");
             
             g_hStopEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
