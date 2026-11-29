@@ -1,6 +1,6 @@
 /********
  * 编译说明 (Windows MinGW / MSYS2 环境下):
- * gcc sms2wechat-v7.c sms_route_command.c -o sms2wechat-v7.exe -I./mysql/include -I./curl/include -L./mysql/lib -L./curl/lib -lmysql -lcurl -lws2_32 -lpthread -lregex
+ * gcc sms2wechat-v7.c sms_route_command.c sms_tenantip.c -o sms2wechat-v7.exe -I./mysql/include -I./curl/include -L./mysql/lib -L./curl/lib -lmysql -lcurl -lws2_32 -lpthread
  ********/
 
 #define _XOPEN_SOURCE 700
@@ -13,7 +13,6 @@
 #include <ctype.h>
 #include <stdbool.h>
 #include <stdint.h>
-#include <regex.h>
 #include <pthread.h> 
 
 #include <mysql/mysql.h>
@@ -21,6 +20,7 @@
 #define JSMN_STATIC
 #include "jsmn.h"
 #include "sms_route_command.h"
+#include "sms_tenantip.h"
 
 // ===================== 配置区 =====================
 #define SERVICE_NAME_A     "SmsWechatRouterGateway"
@@ -883,21 +883,11 @@ DWORD WINAPI CacheRefreshThreadProc(LPVOID lpParam) {
 
 // ===================== 从短信文本中提取 IP =====================
 static int extract_tenantip_from_message(const char *msg, char *out_ip, size_t out_len) {
-    static const char *pattern = "<IP>\\| ([0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3})<IP>";
-    regex_t re; 
-    regmatch_t match[2]; 
-    int ret = -1;
-    if (regcomp(&re, pattern, REG_EXTENDED) != 0) return -1;
-    if (regexec(&re, msg, 2, match, 0) == 0) {
-        int len = match[1].rm_eo - match[1].rm_so;
-        if (len > 0 && (size_t)len < out_len) {
-            memcpy(out_ip, msg + match[1].rm_so, len); 
-            out_ip[len] = '\0'; 
-            ret = 0;
-            WriteLog("[正则提纯] 从短信文本成功匹配出目标IP标记: %s", out_ip);
-        }
+    if (sms_extract_tenantip(msg, out_ip, out_len) == 0) {
+        WriteLog("[IP提纯] 从短信文本成功匹配出目标IP标记: %s", out_ip);
+        return 0;
     }
-    regfree(&re); return ret;
+    return -1;
 }
 
 // ===================== JSON 字符串转义函数 =====================
