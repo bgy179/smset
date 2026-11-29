@@ -1,6 +1,8 @@
 /********
  * 编译说明 (Windows MinGW / MSYS2 环境下):
  * gcc sms2wechat-v7.c sms_route_command.c sms_tenantip.c -o sms2wechat-v7.exe -I./mysql/include -I./curl/include -L./mysql/lib -L./curl/lib -lmysql -lcurl -lws2_32 -lpthread
+ * 运行时需提供 libmysql.dll、libssl-3-x64.dll、libcrypto-3-x64.dll、
+ * libcurl-x64.dll、libwinpthread-1.dll 和 Microsoft Visual C++ 运行库。
  ********/
 
 #define _XOPEN_SOURCE 700
@@ -611,8 +613,18 @@ static MYSQL *db_connect(void) {
             retry_count++;
             WriteLog("[数据库] mysql_init 失败，第 %d 次重试将在 %d 秒后进行", retry_count, DB_RETRY_INTERVAL_MS / 1000);
         } else {
+#if MYSQL_VERSION_ID >= 80000 && !defined(MARIADB_BASE_VERSION)
+            enum mysql_ssl_mode ssl_mode = SSL_MODE_PREFERRED;
+            int ssl_option_result = mysql_options(conn, MYSQL_OPT_SSL_MODE, &ssl_mode);
+#else
             int ssl_mode = 0;
-            mysql_options(conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &ssl_mode);
+            int ssl_option_result = mysql_options(conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &ssl_mode);
+#endif
+            if (ssl_option_result != 0) {
+                WriteLog("[数据库] 设置 SSL 选项失败: %s", mysql_error(conn));
+                mysql_close(conn);
+                return NULL;
+            }
             if (mysql_real_connect(conn, g_cfg.db_host, g_cfg.db_user, g_cfg.db_password, g_cfg.db_name, DB_PORT, NULL, 0)) {
                 mysql_set_character_set(conn, "utf8mb4");
                 if (retry_count > 0) {
